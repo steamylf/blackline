@@ -47,6 +47,19 @@ button, select, input { font: inherit; color: inherit; }
 .brand b { color: var(--ally); font-weight: 600; }
 .badge { font: 600 10px/1 var(--mono); letter-spacing: 0.08em; padding: 5px 7px; border-radius: 4px; border: 1px solid var(--border-2); color: var(--muted); background: var(--card); cursor: pointer; }
 .badge.sim { color: var(--warn); border-color: rgba(245, 185, 66, 0.3); }
+.badge.live { color: var(--ally); border-color: var(--ally-line); cursor: pointer; }
+.badge.err { color: var(--warn); border-color: rgba(245, 185, 66, 0.3); cursor: pointer; }
+/* Admin, ⚙ and window buttons stay on screen even when the toolbar scrolls sideways */
+.tb-right { position: sticky; right: 0; display: flex; align-items: center; gap: 4px; margin-left: auto; padding-left: 8px; background: inherit; z-index: 2; flex-shrink: 0; }
+.toolbar { background-clip: padding-box; }
+/* waiting screen (shown until a match has loaded) */
+.waiting { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 5; }
+body.has-match .waiting { display: none !important; }
+body:not(.has-match) .canvas { visibility: hidden; }
+.waiting-card { text-align: center; max-width: 420px; padding: 28px 32px; background: var(--card); border: 1px solid var(--border-2); border-radius: 10px; }
+.waiting-card h2 { margin: 10px 0 6px; font: 600 15px var(--sans); color: var(--text); }
+.waiting-card p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.waiting-dot { width: 10px; height: 10px; border-radius: 50%; margin: 0 auto; background: var(--ally); box-shadow: 0 0 0 4px var(--ally-soft); }
 .badge.live { color: var(--ally); border-color: var(--ally-line); }
 .tb-btn {
   height: 26px; padding: 0 9px; border-radius: 5px; border: 1px solid var(--border-2); background: var(--card);
@@ -230,7 +243,8 @@ a.plink:hover { color: var(--ally); border-color: var(--ally-line); background: 
 .rb-over { font: 600 11px var(--mono); letter-spacing: .14em; }
 
 /* ---------- kill feed ---------- */
-.kf { height: 100%; overflow: hidden; padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; }
+.kf { height: 100%; overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; scrollbar-width: thin; scrollbar-color: #2a2a31 transparent; }
+.kf > * { flex-shrink: 0; }
 .kf-item { display: flex; align-items: center; gap: 7px; padding: 4px 8px; border-radius: 4px; background: var(--card-2); border: 1px solid transparent; white-space: nowrap; font-size: 12px; animation: slidein .3s ease-out; }
 @keyframes slidein { from { opacity: 0; transform: translateX(-6px); } }
 .kf-item.ka { border-left: 2px solid var(--ally); }

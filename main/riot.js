@@ -78,4 +78,30 @@ function clearHenrikKey() {
   return henrikStatus();
 }
 
-module.exports = { credentialsPath, examplePath, status, api, load, henrikStatus, setHenrikKey, clearHenrikKey };
+// Your recent matches (newest first, up to 10) from HenrikDev's v3 match endpoint.
+// HenrikDev only has FINISHED matches: there is no live in-game feed.
+const REGIONS = ['eu', 'na', 'ap', 'kr', 'latam', 'br'];
+async function henrikMatches(q) {
+  q = q || {};
+  if (process.env.BLACKLINE_HENRIK_FAKE) { // testing only: serve a saved response instead of calling the API
+    return { ok: true, data: JSON.parse(fs.readFileSync(process.env.BLACKLINE_HENRIK_FAKE, 'utf8')).data };
+  }
+  const key = String((load() || {}).henrikApiKey || '').trim();
+  if (!key) return { ok: false, error: 'nokey' };
+  const name = String(q.name || '').trim(), tag = String(q.tag || '').trim().replace(/^#/, '');
+  const region = REGIONS.includes(q.region) ? q.region : 'eu';
+  if (!name || !tag || name.length > 32 || tag.length > 8) return { ok: false, error: 'noriotid' };
+  const url = `https://api.henrikdev.xyz/valorant/v3/matches/${region}/${encodeURIComponent(name)}/${encodeURIComponent(tag)}?size=10`;
+  let res;
+  try {
+    res = await fetch(url, { headers: { Authorization: key, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+  } catch (e) { return { ok: false, error: 'network', message: 'Could not reach HenrikDev (' + e.message + ').' }; }
+  if (res.status === 401 || res.status === 403) return { ok: false, error: 'badkey', message: 'HenrikDev rejected the API key.' };
+  if (res.status === 404) return { ok: false, error: 'notfound', message: 'No player or matches found for that Riot ID in this region.' };
+  if (res.status === 429) return { ok: false, error: 'ratelimit', message: 'HenrikDev rate limit reached; trying again shortly.' };
+  if (!res.ok) return { ok: false, error: 'http', message: 'HenrikDev error ' + res.status + '.' };
+  try { const j = await res.json(); return { ok: true, data: Array.isArray(j.data) ? j.data : [] }; }
+  catch (e) { return { ok: false, error: 'http', message: 'HenrikDev sent an unreadable reply.' }; }
+}
+
+module.exports = { credentialsPath, examplePath, status, api, load, henrikStatus, setHenrikKey, clearHenrikKey, henrikMatches };

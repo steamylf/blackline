@@ -1,8 +1,10 @@
 # Blackline
 
 A desktop match companion for Valorant: pure black theme, a fully customisable panel layout, three presets,
-a live lobby view of both teams, and an admin portal for adding your own features. By default it runs on a
-realistic match simulator, so everything works before any credentials are connected.
+a lobby view of both teams, and an admin portal for adding your own features. It shows your most recent
+**finished** match from the HenrikDev API (scoreboard, kill feed, round timeline, your last 10 games) and checks
+for a new one every minute. Until your HenrikDev key and Riot ID are set (⚙ Settings → Your account), it shows a
+waiting screen. There is no live in-game feed: matches appear a minute or two after they end.
 
 See `PLAN.md` for the design.
 
@@ -31,7 +33,7 @@ If `npm start` says Electron failed to install, run `node node_modules\electron\
 | Stat columns | **Columns ▾** |
 | Opacity / scale | Toolbar sliders, also in ⚙ Settings |
 | Overlay over the game | ⚙ → Always on top, Auto-hide toolbar, Click-through. Run Valorant in *Windowed Fullscreen* so overlays show on top. |
-| Simulator | Pause (`P`), Next round (`N`), speed, New match |
+| Data | **Check now** looks for a new finished match immediately; otherwise it checks every minute |
 | Back up your setup | ⚙ → Export setup / Import setup (one JSON file) |
 
 Global shortcuts: `Ctrl+Shift+X` turns click-through on or off, and `Ctrl+Shift+H` shows or hides the window.
@@ -100,7 +102,6 @@ Riot's policies before you distribute the app widely.
 - **Custom panels**: team-vs-team stat cards, leaderboards, or text notes. They drag and snap like built-in panels.
 - **Alert rules**: for example `ally == 0 && acs >= 300` gives a toast and an amber outline on that player.
 - **Features**: switch built-in panels and behaviours on or off.
-- **Simulator**: speed, rounds to win, overtime, and a fixed seed for repeatable testing.
 - **Connections**: credential status and file location.
 - **Backup & security**: full export and import, reset, change PIN.
 
@@ -134,14 +135,14 @@ or setup exports.
    - `main/riot.js` already has authenticated calls for VAL-MATCH-V1 (match list, match details) and
      VAL-RANKED-V1 (leaderboards).
    - Add an IPC handler in `main/main.js` and a method in `main/preload.js` for each call you need.
-   - Write a provider in `src/` with the same interface as `SimulatedProvider` in `src/sim.js`
-     (`onUpdate`, `start`, `stop`), mapping Riot's match JSON onto the same player and round shape.
-     All panels, custom columns and alerts then work unchanged.
+   - Write a provider in `src/` with the same interface as `HenrikProvider` in `src/live.js`
+     (`onUpdate`, `onStatus`, `start`, `stop`, `refresh`), mapping Riot's match JSON onto the same player
+     and round shape. All panels, custom columns and alerts then work unchanged.
 
 **Know the limits.** Riot's approved APIs cover match history, ranked data and RSO account data. They do
 **not** provide a live, in-progress match feed, and Riot's policies forbid revealing information players
 have hidden (for example, names hidden in-game). Real data will therefore fill the board after a match or
-from match history. The simulator follows the same rule: hidden players show as their agent name.
+from match history. Players marked as hidden show as their agent name.
 
 ## Project layout
 
@@ -152,7 +153,8 @@ scripts/     admin-setup.js (makes this PC the only admin)
 src/registry.js  draws ✓, custom names and flags from the verified registry
 src/         The app pages: index.html (board), admin.html (portal)
   data.js    agents, ranks, maps, columns, formula variables
-  sim.js     simulated live match provider + derived stats
+  live.js    HenrikDev match provider (finished matches) + derived stats
+  sim.js     sample numbers for the admin portal's formula previews only
   expr.js    safe formula parser
   store.js   presets, persistence, import/export validation
   panels.js  panel renderers

@@ -11,7 +11,7 @@
     <div class="toolbar-hotzone" id="hotzone"></div>
     <header class="toolbar" id="toolbar">
       <span class="brand">BLACK<b>LINE</b></span>
-      <span class="badge sim" id="sourceBadge" title="Data source">SIMULATED</span>
+      <span class="badge live" id="sourceBadge" title="Data source">WAITING</span>
       <div class="tb-sep"></div>
       <select class="tb-select" id="presetSelect" title="Layout preset"></select>
       <button class="tb-btn" id="editBtn" title="Edit layout (E)">Edit layout</button>
@@ -24,27 +24,30 @@
         <div class="menu" id="colsMenu"></div>
       </div>
       <div class="tb-sep"></div>
-      <div id="simControls" style="display:flex;gap:4px;align-items:center">
-        <button class="tb-btn icon" id="pauseBtn" title="Pause / resume (P)">❚❚</button>
-        <button class="tb-btn" id="skipBtn" title="Finish this round now (N)">Next round</button>
-        <select class="tb-select" id="speedSelect" title="Simulation speed">
-          <option value="1">1×</option><option value="3">3×</option><option value="6">6×</option><option value="12">12×</option><option value="20">20×</option>
-        </select>
-        <button class="tb-btn" id="newMatchBtn" title="Start a new simulated match">New match</button>
-      </div>
+      <button class="tb-btn" id="refreshBtn" title="Check HenrikDev for a new match now">Check now</button>
       <div class="spacer"></div>
-      <span class="saved" id="savedNote"></span>
-      <button class="tb-btn" id="adminBtn" title="Admin portal" style="display:none">Admin</button>
-      <button class="tb-btn icon" id="settingsBtn" title="Settings">⚙</button>
-      <div id="winControls" style="display:none;gap:2px">
-        <button class="win-btn" id="minBtn" title="Minimise">—</button>
-        <button class="win-btn close" id="closeBtn" title="Close">✕</button>
+      <!-- pinned to the right edge so it never scrolls out of view -->
+      <div class="tb-right">
+        <span class="saved" id="savedNote"></span>
+        <button class="tb-btn" id="adminBtn" title="Admin portal" style="display:none">Admin</button>
+        <button class="tb-btn icon" id="settingsBtn" title="Settings">⚙</button>
+        <div id="winControls" style="display:none;gap:2px">
+          <button class="win-btn" id="minBtn" title="Minimise">—</button>
+          <button class="win-btn close" id="closeBtn" title="Close">✕</button>
+        </div>
       </div>
     </header>
-    <div class="announce keynotice" id="keyNotice"><b>SETUP</b><span>Add your HenrikDev API key to load real player stats. Until then Blackline shows simulated data.</span><button class="tb-btn" id="keyNoticeBtn">Add API key</button></div>
+    <div class="announce keynotice" id="keyNotice"><b>SETUP</b><span id="keyNoticeText">Add your HenrikDev API key and Riot ID to load your matches.</span><button class="tb-btn" id="keyNoticeBtn">Open settings</button></div>
     <div class="announce" id="announce"><b>NOTICE</b><span id="announceText"></span><button id="announceClose" title="Dismiss">✕</button></div>
     <div class="canvas-wrap" id="canvasWrap">
       <div class="canvas" id="canvas"></div>
+      <div class="waiting" id="waiting">
+        <div class="waiting-card">
+          <div class="waiting-dot"></div>
+          <h2 id="waitingTitle">Waiting for your match</h2>
+          <p id="waitingText">Checking for your latest match…</p>
+        </div>
+      </div>
     </div>
     <aside class="drawer" id="drawer">
       <h3>SETTINGS</h3>
@@ -68,7 +71,16 @@
         <button class="tb-btn" id="importBtn">Import setup</button>
         <button class="tb-btn" id="resetBtn">Reset to preset</button>
       </div>
-      <h4 id="henrikSection">HenrikDev API key</h4>
+      <h4 id="henrikSection">Your account</h4>
+      <p>Your Riot ID and region, used to find your matches.</p>
+      <div class="keyrow">
+        <input type="text" id="riotId" class="tb-input" placeholder="name#tag" autocomplete="off" spellcheck="false" maxlength="42">
+        <select id="region" class="tb-select" title="Region">
+          <option value="eu">EU</option><option value="na">NA</option><option value="ap">AP</option><option value="kr">KR</option><option value="latam">LATAM</option><option value="br">BR</option>
+        </select>
+        <button class="tb-btn" id="liveSave">Save</button>
+      </div>
+      <h4>HenrikDev API key</h4>
       <p id="henrikState">No key saved.</p>
       <div class="keyrow">
         <input type="password" id="henrikKey" class="tb-input" placeholder="HDEV-…" autocomplete="off" spellcheck="false" maxlength="128">
@@ -79,13 +91,13 @@
       <h4>Data source</h4>
       <p id="sourceInfo"></p>
       <h4>Shortcuts</h4>
-      <p><code>E</code> edit layout · <code>P</code> pause · <code>N</code> next round · <code>Esc</code> close menus</p>
+      <p><code>E</code> edit layout · <code>Esc</code> close menus · <code>Ctrl+Shift+H</code> show/hide · <code>Ctrl+Shift+X</code> click-through</p>
     </aside>
     <div class="toasts" id="toasts"></div>
   </div>
   <script src="data.js"></script>
   <script src="expr.js"></script>
-  <script src="sim.js"></script>
+  <script src="live.js"></script>
   <script src="registry.js"></script>
   <script src="store.js"></script>
   <script src="panels.js"></script>

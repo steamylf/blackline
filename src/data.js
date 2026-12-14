@@ -19,17 +19,20 @@ BL.ROLE_COLORS = { Duelist: '#e8a33d', Initiator: '#7fb3ff', Controller: '#b18cf
 // tier index 0..24 (Iron 1 .. Radiant)
 BL.RANK_NAMES = ['Iron', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Ascendant', 'Immortal', 'Radiant'];
 BL.RANK_COLORS = ['#6b6b6b', '#a0714f', '#b7c0c4', '#e2b84a', '#41b8c4', '#c38cf2', '#3fbf7a', '#d6455a', '#f6e7a1'];
+// null tier = unranked / unknown
 BL.rankLabel = function (tier) {
+  if (tier == null || tier < 0) return 'Unranked';
   if (tier >= 24) return 'Radiant';
   const g = Math.floor(tier / 3), d = (tier % 3) + 1;
   return BL.RANK_NAMES[g] + ' ' + d;
 };
 BL.rankShort = function (tier) {
+  if (tier == null || tier < 0) return '—';
   if (tier >= 24) return 'RAD';
   const g = Math.floor(tier / 3), d = (tier % 3) + 1;
   return ['IRN', 'BRZ', 'SLV', 'GLD', 'PLT', 'DIA', 'ASC', 'IMM'][g] + d;
 };
-BL.rankColor = function (tier) { return BL.RANK_COLORS[Math.min(8, Math.floor(tier / 3))]; };
+BL.rankColor = function (tier) { return tier == null || tier < 0 ? '#55555c' : BL.RANK_COLORS[Math.min(8, Math.floor(tier / 3))]; };
 
 BL.MAPS = ['Ascent', 'Bind', 'Haven', 'Split', 'Lotus', 'Sunset', 'Icebox', 'Breeze', 'Pearl', 'Abyss', 'Fracture'];
 

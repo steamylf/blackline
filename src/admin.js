@@ -11,7 +11,7 @@
   let regFilter = '';
   const regKey = (r) => JSON.stringify({ a: r.announcement, c: r.appealContact, e: r.entries.map((e) => [e.riotId, e.puuid, e.displayName, e.verified, e.flags, e.reason]) });
 
-  // Sample match for live previews (simulated, 9 rounds in).
+  // Made-up sample numbers, used only to preview formulas in this portal (never shown in the main window).
   const sampleSim = new BL.SimulatedProvider({ seed: 424242, speed: 1 });
   for (let i = 0; i < 9; i++) sampleSim.skipRound();
   const sample = sampleSim.match;
@@ -196,7 +196,7 @@
     overview() {
       const on = (a) => a.filter((x) => x.enabled).length;
       return `<h1>Admin portal</h1>
-        <p class="lead">Add your own features to Blackline without touching code. Build stat columns and panels from formulas, set alert rules, switch built-in features on or off, and tune the simulator. Press <b>Save &amp; apply</b> and the main window updates straight away.</p>
+        <p class="lead">Add your own features to Blackline without touching code. Build stat columns and panels from formulas, set alert rules, and switch built-in features on or off. Press <b>Save &amp; apply</b> and the main window updates straight away.</p>
         <div class="stats">
           <div class="stat"><div class="v">${on(draft.customColumns)}/${draft.customColumns.length}</div><div class="l">Custom columns on</div></div>
           <div class="stat"><div class="v">${on(draft.customPanels)}/${draft.customPanels.length}</div><div class="l">Custom panels on</div></div>
@@ -283,7 +283,7 @@
           <li>Restart Blackline. This page and the source badge show whether the credentials were found.</li>
           <li>Wire the API calls in <code>main/riot.js</code>. The file marks each place to change, and the README explains it.</li>
         </ol>
-        <p class="lead">Note: Riot's approved APIs give match history and ranked data, not a live in-match feed. Players who hide their name in-game must stay hidden. The simulator already models this.</p>`;
+        <p class="lead">Note: Riot's approved APIs give match history and ranked data, not a live in-match feed. Players who hide their name in-game must stay hidden. Blackline loads your finished matches through HenrikDev; set your key and Riot ID in the main window's Settings.</p>`;
     },
     backup() {
       return `<h1>Backup &amp; security</h1>

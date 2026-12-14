@@ -46,14 +46,14 @@ window.BL = window.BL || {};
           html: `<span class="nm">${custom ? esc(e.displayName) : `${esc(p.gameName)}<span class="tag">#${esc(p.tagLine)}</span>`}${badges}${p.self ? '<span class="you">YOU</span>' : ''}</span><span class="plinks">${links}</span>`,
         };
       }
-      case 'rank': return { key: p.tier + ':' + p.rr, title: BL.rankLabel(p.tier) + ' · ' + p.rr + ' RR', html: `<span class="rank" style="color:${BL.rankColor(p.tier)}">${BL.rankShort(p.tier)}</span><span class="rr">${p.rr}</span>` };
-      case 'peak': return { key: p.peakTier, title: 'Peak: ' + BL.rankLabel(p.peakTier), html: `<span class="rank" style="color:${BL.rankColor(p.peakTier)}">${BL.rankShort(p.peakTier)}</span>` };
+      case 'rank': return { key: p.tier + ':' + p.rr, title: BL.rankLabel(p.tier) + (p.rr != null ? ' · ' + p.rr + ' RR' : ''), html: `<span class="rank" style="color:${BL.rankColor(p.tier)}">${BL.rankShort(p.tier)}</span>${p.rr != null ? `<span class="rr">${p.rr}</span>` : ''}` };
+      case 'peak': return { key: p.peakTier, title: p.peakTier != null ? 'Peak: ' + BL.rankLabel(p.peakTier) : 'Peak rank not available', html: `<span class="rank" style="color:${BL.rankColor(p.peakTier)}">${BL.rankShort(p.peakTier)}</span>` };
       case 'kda': return { key: vars.kills + '/' + vars.deaths + '/' + vars.assists, num: true, html: `<span class="kda">${pad(vars.kills, 2)}<span class="s"> / </span><span class="d">${pad(vars.deaths, 2)}</span><span class="s"> / </span>${pad(vars.assists, 2)}</span>` };
       case 'acs': return { key: vars.acs, num: true, text: vars.rounds ? vars.acs : '—' };
       case 'adr': return { key: vars.adr, num: true, text: vars.rounds ? vars.adr : '—' };
       case 'hs': return { key: vars.hs, num: true, text: vars.rounds ? vars.hs + '%' : '—' };
       case 'kast': return { key: vars.kast, num: true, text: vars.rounds ? vars.kast + '%' : '—' };
-      case 'wr': return { key: vars.wr, num: true, text: vars.wr + '%', cls: vars.wr >= 55 ? 'good' : vars.wr <= 45 ? 'bad' : '' };
+      case 'wr': return vars.wr == null ? { key: 'na', num: true, text: '—' } : { key: vars.wr, num: true, text: vars.wr + '%', cls: vars.wr >= 55 ? 'good' : vars.wr <= 45 ? 'bad' : '' };
       case 'party': {
         const c = pc[p.party];
         return { key: p.party, html: c ? `<span class="party-tag" style="color:${c};border-color:${c}55">${p.partySize}P</span>` : '<span style="color:var(--dim)">solo</span>' };
@@ -111,10 +111,10 @@ window.BL = window.BL || {};
       });
     },
     meta(m) {
-      const ps = m.players.filter((p) => p.team === team);
-      const avg = Math.round(ps.reduce((s, p) => s + p.tier, 0) / ps.length);
-      const side = team === 'ally' ? m.side : (m.side === 'ATK' ? 'DEF' : 'ATK');
-      return `${side} · avg ${BL.rankLabel(avg)}`;
+      const ps = m.players.filter((p) => p.team === team && p.tier != null);
+      const avg = ps.length ? Math.round(ps.reduce((s, p) => s + p.tier, 0) / ps.length) : null;
+      const score = team === 'ally' ? m.allyScore : m.enemyScore;
+      return `${score} rounds · avg ${BL.rankLabel(avg)}`;
     },
   });
 
@@ -126,15 +126,16 @@ window.BL = window.BL || {};
       const aliveA = m.players.filter((p) => p.team === 'ally' && p.alive).length;
       const aliveE = m.players.filter((p) => p.team === 'enemy' && p.alive).length;
       const bars = (n, cls) => `<div class="rb-alive ${cls}">${[0, 1, 2, 3, 4].map((i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>`;
-      const phaseLabel = m.over ? (m.winner === 'ally' ? 'VICTORY' : 'DEFEAT') : m.paused ? 'PAUSED' : { buy: 'BUY', combat: 'LIVE', planted: 'SPIKE', end: 'ROUND END' }[m.phase];
+      const phaseLabel = m.over ? (m.winner === 'ally' ? 'VICTORY' : m.winner === 'draw' ? 'DRAW' : 'DEFEAT') : m.paused ? 'PAUSED' : { buy: 'BUY', combat: 'LIVE', planted: 'SPIKE', end: 'ROUND END' }[m.phase];
+      const agoTxt = (() => { if (!m.endedAt) return ''; const min = Math.round((Date.now() - m.endedAt) / 60000); return min < 1 ? 'just now' : min < 60 ? min + 'm ago' : min < 1440 ? Math.round(min / 60) + 'h ago' : Math.round(min / 1440) + 'd ago'; })();
       const half = 12;
       const pips = m.rounds.map((r, i) => `<span class="pip ${r.winner === 'ally' ? 'a' : 'e'} ${i === half ? 'half' : ''}" title="R${r.n}: ${r.winner === 'ally' ? 'won' : 'lost'} (${r.how})"></span>`).join('');
       rb.innerHTML = `
-        <div class="rb-map"><span class="m">${esc(m.map)}</span><span class="mode">${esc(m.mode)} · ${m.source === 'simulated' ? 'sim' : 'live'}</span></div>
+        <div class="rb-map"><span class="m">${esc(m.map)}</span><span class="mode">${esc(m.mode)} · last match${agoTxt ? ' · ' + agoTxt : ''}</span></div>
         ${bars(aliveA, 'a')}
         <div class="rb-score"><span class="s a">${m.allyScore}</span>
           <div class="rb-mid"><span class="round">ROUND ${String(Math.min(m.round + 1, m.rounds.length + 1)).padStart(2, '0')} · ${m.side}</span>
-            <span class="timer ${m.over ? 'rb-over ' + (m.winner === 'ally' ? 't-ally' : 't-enemy') : ''}">${m.over ? phaseLabel : fmtTime(m.phaseTime)}</span>
+            <span class="timer ${m.over ? 'rb-over ' + (m.winner === 'ally' ? 't-ally' : m.winner === 'draw' ? '' : 't-enemy') : ''}">${m.over ? phaseLabel : fmtTime(m.phaseTime)}</span>
             ${m.over ? '' : `<span class="phase p-${m.phase}">${phaseLabel}</span>`}</div>
           <span class="s e">${m.enemyScore}</span></div>
         ${bars(aliveE, 'e')}
@@ -149,9 +150,8 @@ window.BL = window.BL || {};
       const key = m.id + ':' + (m.killfeed[0] ? m.killfeed[0].t : 0) + ':' + ctx.alertIds.size + ':' + BL.reg.version;
       if (body._last === key) return; body._last = key;
       const byId = {}; m.players.forEach((p) => { byId[p.id] = p; });
-      const max = Math.max(3, Math.floor(body.clientHeight / 30));
-      const items = m.killfeed.slice(0, max).map((k) => {
-        const a = byId[k.killer], v = byId[k.victim];
+      const items = m.killfeed.map((k) => { // the whole match, newest first; the panel scrolls
+        const a = byId[k.killer], v = byId[k.victim]; if (!a || !v) return '';
         const cls = a.team === 'ally' ? 'ka' : 'ke';
         const alert = ctx.alertIds.has(a.id) ? ' alert' : '';
         return `<div class="kf-item ${cls}${alert}"><span class="rn">R${k.round + 1}</span>
@@ -159,7 +159,7 @@ window.BL = window.BL || {};
           <span class="w">${esc(k.weapon)}</span>${k.headshot ? '<span class="hs">HS</span>' : ''}${k.first ? '<span class="fb">FB</span>' : ''}
           <span class="v t-${v.team}">${esc(BL.displayName(v))}</span></div>`;
       });
-      body.firstChild.innerHTML = items.join('') || '<div class="kf-note">Waiting for the first kill…</div>';
+      body.firstChild.innerHTML = items.join('') || '<div class="kf-note">No kills recorded for this match.</div>';
     },
   };
 
@@ -169,7 +169,7 @@ window.BL = window.BL || {};
         <span class="arrow">▾</span><span>Last 10 games</span><span class="hist-sum">${summary || ''}</span></button>`;
     if (p.hidden) return head('') + (open ? '<div class="hist-note">Hidden — this player hides their name in-game.</div>' : '');
     const h = p.history || [];
-    if (!h.length) return head('') + (open ? '<div class="hist-note">No recent games.</div>' : '');
+    if (!h.length) return head('') + (open ? `<div class="hist-note">${p.self ? 'No recent games.' : 'Recent games are loaded for you only, to stay within HenrikDev’s rate limits. Use the TRN or VTL link to see this player’s history.'}</div>` : '');
     const w = h.filter((g) => g.won).length;
     const k = h.reduce((s, g) => s + g.kills, 0), d = h.reduce((s, g) => s + g.deaths, 0);
     const acs = Math.round(h.reduce((s, g) => s + g.acs, 0) / h.length);
@@ -180,7 +180,7 @@ window.BL = window.BL || {};
     return `${head(summary)}
       <div class="hist">
         <div class="hist-row hist-head"><span></span><span>Map</span><span>Agent</span><span class="r">Score</span><span class="r">K / D / A</span><span class="r">ACS</span><span class="r">Ago</span></div>
-        ${h.map((g) => `<div class="hist-row ${g.won ? 'w' : 'l'}" title="${g.won ? 'Win' : 'Loss'} · ${g.rrChange > 0 ? '+' : ''}${g.rrChange} RR">
+        ${h.map((g) => `<div class="hist-row ${g.won ? 'w' : 'l'}" title="${g.won ? 'Win' : 'Loss'}${g.rrChange ? ` · ${g.rrChange > 0 ? '+' : ''}${g.rrChange} RR` : ''}">
           <span class="res">${g.won ? 'W' : 'L'}</span><span>${esc(g.map)}</span><span class="ag">${esc(g.agent)}</span>
           <span class="r num">${g.score}</span>
           <span class="r num ${kdCls(g)}">${pad(g.kills, 2)}<span class="s"> / </span>${pad(g.deaths, 2)}<span class="s"> / </span>${pad(g.assists, 2)}</span>
@@ -213,15 +213,15 @@ window.BL = window.BL || {};
           <div><div class="fc-name">${p.hidden ? esc(p.agent) + ' <span style="color:var(--dim);font-weight:400">(hidden)</span>'
             : reg && reg.displayName ? esc(reg.displayName) + ' <span style="color:var(--dim);font-weight:400;font-size:12px">' + esc(p.gameName) + '#' + esc(p.tagLine) + '</span>'
             : esc(p.gameName) + '<span style="color:var(--dim);font-weight:400">#' + esc(p.tagLine) + '</span>'}${BL.badgesHtml(p)}</div>
-          <div class="fc-sub">${esc(p.agent)} · ${esc(p.role)} · Lv ${p.level} · <span style="color:${tc}">${p.team === 'ally' ? 'Ally' : 'Enemy'}</span></div></div></div>
+          <div class="fc-sub">${esc(p.agent)}${p.role ? ' · ' + esc(p.role) : ''}${p.level ? ' · Lv ' + p.level : ''} ·<span style="color:${tc}">${p.team === 'ally' ? 'Ally' : 'Enemy'}</span></div></div></div>
         ${flagNotes}
         <div class="fc-grid">
-          ${tile('Rank', `<span style="color:${BL.rankColor(p.tier)}">${BL.rankShort(p.tier)}</span> <span style="font-size:11px;color:var(--muted)">${p.rr}rr</span>`)}
-          ${tile('Peak', `<span style="color:${BL.rankColor(p.peakTier)}">${BL.rankShort(p.peakTier)}</span>`)}
+          ${tile('Rank', `<span style="color:${BL.rankColor(p.tier)}">${BL.rankShort(p.tier)}</span>${p.rr != null ? ` <span style="font-size:11px;color:var(--muted)">${p.rr}rr</span>` : ''}`)}
           ${tile('K/D/A', `${v.kills}/${v.deaths}/${v.assists}`)}
           ${tile('ACS', v.acs)}${tile('ADR', v.adr)}${tile('HS%', v.hs + '%')}
-          ${tile('KAST', v.kast + '%')}${tile('Win rate', v.wr + '%', v.wr >= 55 ? 'good' : v.wr <= 45 ? 'bad' : '')}
-          ${tile('First kills', v.firstBloods)}${tile('Credits', p.credits)}
+          ${tile('KAST', v.kast + '%')}
+          ${tile('First kills', v.firstBloods)}${tile('First deaths', v.firstDeaths)}
+          ${tile('Plants', v.plants)}${tile('Defuses', v.defuses)}
         </div>
         <div class="fc-sec">Combat score per round</div>
         <svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
@@ -257,9 +257,12 @@ window.BL = window.BL || {};
       const line = (lbl, cls, v, col) => `<div class="ec-line"><span class="lbl ${cls}">${lbl}</span><div class="ec-bar"><i style="width:${(v / max) * 100}%;background:${col}"></i></div><span class="num" style="text-align:right">${v.toLocaleString('en-US')}</span></div>`;
       const hist = m.rounds.slice(-24);
       const hmax = Math.max(1, ...hist.map((r) => Math.max(r.allyLoadout, r.enemyLoadout)));
-      body.firstChild.innerHTML =
-        line('ALLY $', 't-ally', aC, 'var(--ally)') + line('ENEMY $', 't-enemy', eC, 'var(--enemy)') +
-        line('ALLY GR', 't-ally', aL, 'rgba(45,212,191,.45)') + line('ENEMY GR', 't-enemy', eL, 'rgba(240,68,82,.45)') +
+      // a finished match has no "current" credits: show average loadout value per round instead
+      const avg = (k) => Math.round(hist.reduce((s, r) => s + r[k], 0) / Math.max(1, hist.length));
+      body.firstChild.innerHTML = (aC + eC + aL + eL > 0
+        ? line('ALLY $', 't-ally', aC, 'var(--ally)') + line('ENEMY $', 't-enemy', eC, 'var(--enemy)') +
+          line('ALLY GR', 't-ally', aL, 'rgba(45,212,191,.45)') + line('ENEMY GR', 't-enemy', eL, 'rgba(240,68,82,.45)')
+        : line('ALLY AVG', 't-ally', avg('allyLoadout'), 'rgba(45,212,191,.6)') + line('ENEMY AVG', 't-enemy', avg('enemyLoadout'), 'rgba(240,68,82,.6)')) +
         `<div class="ec-bars" title="Loadout value per round">${hist.map((r) => `<div class="col"><i style="height:${(r.allyLoadout / hmax) * 100}%;background:var(--ally)"></i><i style="height:${(r.enemyLoadout / hmax) * 100}%;background:var(--enemy)"></i></div>`).join('')}</div>`;
     },
     meta() { return 'credits · gear value'; },

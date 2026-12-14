@@ -260,34 +260,61 @@
   }
 
   // ---------- data provider ----------
+  // Your Riot ID and region (not secret; the API key itself stays in the main process).
+  const LIVE_KEY = 'blackline.live';
+  function loadLive() {
+    try { const v = JSON.parse(localStorage.getItem(LIVE_KEY)) || {}; return { riotId: String(v.riotId || ''), region: String(v.region || 'eu') }; }
+    catch (e) { return { riotId: '', region: 'eu' }; }
+  }
+  function parseRiotId(s) { const m = /^\s*(.{1,32}?)\s*#\s*([^#\s]{1,8})\s*$/.exec(s || ''); return m ? { name: m[1], tag: m[2] } : null; }
+
   function startProvider() {
     if (state.provider) state.provider.stop();
-    const sim = state.admin.sim;
-    state.provider = new BL.SimulatedProvider({ speed: sim.speed, seed: sim.seed, roundsToWin: sim.roundsToWin, overtime: sim.overtime });
-    state.provider.onUpdate((m, events) => {
-      if (!state.match || state.match.id !== m.id) { state.fired.clear(); state.focusId = null; }
+    const live = loadLive(); const id = parseRiotId(live.riotId);
+    state.provider = new BL.HenrikProvider({ me: id ? { name: id.name, tag: id.tag, region: live.region } : null });
+    state.provider.onUpdate((m) => {
+      state.fired.clear(); state.focusId = null;
       state.match = m;
-      publishLobby(m);
-      runAlerts(m);
-      events.forEach((ev) => {
-        if (ev.type === 'matchEnd') toast(ev.winner === 'ally' ? 'Match won. A new simulated match starts shortly.' : 'Match lost. A new simulated match starts shortly.', ev.winner === 'ally' ? 'ok' : 'err');
-      });
-      $('pauseBtn').textContent = m.paused ? '▶' : '❚❚';
-      $('pauseBtn').classList.toggle('on', !!m.paused);
+      document.body.classList.add('has-match');
+      publishLobby(m); runAlerts(m);
       queueRender();
     });
+    state.provider.onStatus(showLiveStatus);
     state.provider.start();
-    $('speedSelect').value = String(sim.speed);
-    if (!$('speedSelect').value) { const o = document.createElement('option'); o.value = String(sim.speed); o.textContent = sim.speed + '×'; $('speedSelect').appendChild(o); $('speedSelect').value = String(sim.speed); }
+  }
+
+  // Toolbar badge, the waiting screen and the setup notice all follow the provider's status.
+  function showLiveStatus(s) {
+    state.liveStatus = s;
+    const badge = $('sourceBadge'); const m = s.match || state.match;
+    const ago = (t) => { const min = Math.round((Date.now() - t) / 60000); return min < 1 ? 'just now' : min < 60 ? min + 'm ago' : min < 1440 ? Math.round(min / 60) + 'h ago' : Math.round(min / 1440) + 'd ago'; };
+    badge.className = 'badge ' + (s.state === 'error' ? 'err' : 'live');
+    badge.textContent = s.state === 'error' ? 'SETUP' : s.state === 'checking' ? 'CHECKING…' : m ? 'LAST MATCH' : 'WAITING';
+    badge.title = s.state === 'error' ? s.message : m ? `Showing your last finished match (${ago(m.endedAt)}). Checks for a new one every minute.` : 'Waiting for your next match to finish.';
+    const w = $('waiting');
+    w.style.display = state.match ? 'none' : '';
+    $('waitingTitle').textContent = s.state === 'error' ? 'Not connected yet' : 'Waiting for your match';
+    $('waitingText').textContent = s.state === 'error' ? s.message
+      : s.state === 'checking' ? 'Checking HenrikDev for your latest match…'
+      : 'No finished match found yet. Play a match — it appears here a minute or two after it ends.';
+    updateSetupNotice();
+  }
+  function updateSetupNotice() {
+    const s = state.liveStatus || {}; const live = loadLive();
+    let msg = '';
+    if (!state.keySet) msg = 'Add your HenrikDev API key and Riot ID to load your matches.';
+    else if (!parseRiotId(live.riotId)) msg = 'Enter your Riot ID (name#tag) and region so Blackline can find your matches.';
+    else if (s.state === 'error' && /badkey|notfound/.test(s.error)) msg = s.message;
+    $('keyNoticeText').textContent = msg;
+    $('keyNotice').classList.toggle('on', !!msg);
+    queueRender();
   }
 
   async function refreshSourceInfo() {
-    let status = { configured: false, message: 'Running in a browser tab: credentials are only read by the desktop app.' };
-    if (host && host.riotStatus) { try { status = await host.riotStatus(); } catch (e) { /* keep default */ } }
-    $('sourceInfo').innerHTML = `Currently showing <b style="color:var(--warn)">simulated</b> match data. ` +
-      (status.configured
-        ? `Riot credentials found (${esc(status.message)}). Live wiring is the next step — see <code>main/riot.js</code>.`
-        : `No Riot credentials connected. ${esc(status.message)} See the README section “Connecting approved credentials”.`);
+    const s = state.liveStatus || {};
+    $('sourceInfo').innerHTML = 'Blackline shows your most recent <b>finished</b> match from HenrikDev and checks for a new one every minute. ' +
+      'HenrikDev (like Riot’s own API) has no live in-game feed, so a match appears a minute or two after it ends.' +
+      (s.checkedAt ? ` Last checked ${new Date(s.checkedAt).toLocaleTimeString()}.` : '');
   }
 
   // ---------- window & view settings ----------
@@ -369,10 +396,18 @@
     // let the mouse wheel scroll the toolbar sideways in narrow windows
     $('toolbar').addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { $('toolbar').scrollLeft += e.deltaY; } }, { passive: true });
 
-    $('pauseBtn').addEventListener('click', () => state.provider.togglePause());
-    $('skipBtn').addEventListener('click', () => state.provider.skipRound());
-    $('newMatchBtn').addEventListener('click', () => state.provider.newMatch());
-    $('speedSelect').addEventListener('change', (e) => { state.provider.setSpeed(Number(e.target.value)); });
+    $('refreshBtn').addEventListener('click', () => state.provider && state.provider.refresh());
+
+    // Riot ID + region
+    const live = loadLive(); $('riotId').value = live.riotId; $('region').value = live.region;
+    const saveLive = () => {
+      const riotId = $('riotId').value.trim(), region = $('region').value;
+      if (riotId && !parseRiotId(riotId)) { toast('Riot ID should look like name#tag.', 'err'); return; }
+      localStorage.setItem(LIVE_KEY, JSON.stringify({ riotId, region }));
+      toast('Saved. Looking up your matches…', 'ok'); startProvider();
+    };
+    $('liveSave').addEventListener('click', saveLive);
+    $('riotId').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveLive(); });
 
     $('settingsBtn').addEventListener('click', () => { $('drawer').classList.toggle('open'); refreshSourceInfo(); });
     $('sourceBadge').addEventListener('click', () => { $('drawer').classList.add('open'); refreshSourceInfo(); });
@@ -382,12 +417,13 @@
     // The key goes straight to the main process; the page only gets back "set" and the last 4 characters.
     const applyHenrik = (st) => {
       const set = !!(st && st.set);
-      $('keyNotice').classList.toggle('on', !set);
+      const changed = state.keySet !== undefined && state.keySet !== set;
+      state.keySet = set; updateSetupNotice();
+      if (changed && state.provider) state.provider.refresh();
       $('henrikState').textContent = !host ? 'Keys can only be saved in the desktop app.' : set ? `Key saved (ending ${st.hint}).` : 'No key saved.';
       $('henrikClear').style.display = set ? '' : 'none';
       $('henrikKey').placeholder = set ? 'Paste a new key to replace it' : 'HDEV-…';
       $('henrikKey').disabled = $('henrikSave').disabled = !host;
-      queueRender(); // the notice bar changes the space available to the layout
     };
     const saveHenrik = async () => {
       const key = $('henrikKey').value.trim(); if (!key) { toast('Paste your API key first.', 'err'); return; }
@@ -471,8 +507,6 @@
     document.addEventListener('keydown', (e) => {
       if (e.target.matches('input, select, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'e' || e.key === 'E') toggleEdit();
-      else if (e.key === 'p' || e.key === 'P') state.provider.togglePause();
-      else if (e.key === 'n' || e.key === 'N') state.provider.skipRound();
       else if (e.key === 'Escape') { closeMenus(); $('drawer').classList.remove('open'); if (state.editing) toggleEdit(); }
     });
 
@@ -494,9 +528,7 @@
 
   // Admin portal saved changes (other window): reload config and rebuild.
   function reloadAdmin() {
-    const prevSim = JSON.stringify(state.admin.sim);
     state.admin = BL.store.loadAdmin();
-    if (JSON.stringify(state.admin.sim) !== prevSim) startProvider();
     buildPanels(); buildMenus(); scheduleSave();
   }
   window.addEventListener('storage', (e) => { if (e.key === BL.store.ADMIN_KEY) reloadAdmin(); });

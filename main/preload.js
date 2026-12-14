@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('companion', {
   henrikStatus: () => ipcRenderer.invoke('henrik:status'),
   henrikSet: (key) => ipcRenderer.invoke('henrik:set', key),
   henrikClear: () => ipcRenderer.invoke('henrik:clear'),
+  henrikMatches: (q) => ipcRenderer.invoke('henrik:matches', q),
   perfGet: () => ipcRenderer.invoke('perf:get'),
   perfSet: (p) => ipcRenderer.invoke('perf:set', p),
   restart: () => ipcRenderer.invoke('app:restart'),

@@ -158,6 +158,7 @@ function registerIpc() {
   handle('henrik:status', () => riot.henrikStatus());
   handle('henrik:set', (e, key) => riot.setHenrikKey(key));
   handle('henrik:clear', () => riot.clearHenrikKey());
+  handle('henrik:matches', (e, q) => riot.henrikMatches(q));
   handle('riot:status', () => riot.status());
   handle('creds:info', () => ({ path: riot.credentialsPath(), example: riot.examplePath() }));
   handle('creds:open', () => {
