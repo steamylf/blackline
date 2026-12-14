@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:">
+  <title>Blackline Admin</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body class="admin">
+  <div id="lock" class="lock">
+    <div class="lock-card">
+      <div class="brand" style="margin-bottom:18px">BLACK<b>LINE</b> <span style="color:var(--dim)">ADMIN</span></div>
+      <p id="lockMsg"></p>
+      <input type="text" id="user" class="field" placeholder="Username" autocomplete="off" spellcheck="false" maxlength="32">
+      <input type="password" id="pin1" class="field" placeholder="PIN" autocomplete="off" maxlength="32">
+      <input type="password" id="pin2" class="field" placeholder="Repeat PIN" autocomplete="off" maxlength="32" style="display:none">
+      <button class="btn primary" id="unlockBtn">Unlock</button>
+      <p class="err" id="lockErr"></p>
+      <p class="fine">Your username and PIN keep anyone else out of the admin portal on this PC. They are stored only as a salted hash, never as plain text.</p>
+    </div>
+  </div>
+
+  <div id="portal" class="portal" style="display:none">
+    <nav class="side">
+      <div class="brand">BLACK<b>LINE</b></div>
+      <div class="side-sub">Admin portal</div>
+      <button data-tab="overview" class="on">Overview</button>
+      <button data-tab="players">Players &amp; flags</button>
+      <button data-tab="registry">Publishing</button>
+      <button data-tab="columns">Custom columns</button>
+      <button data-tab="panels">Custom panels</button>
+      <button data-tab="alerts">Alert rules</button>
+      <button data-tab="features">Features</button>
+      <button data-tab="sim">Simulator</button>
+      <button data-tab="connections">Connections</button>
+      <button data-tab="backup">Backup &amp; security</button>
+      <div style="flex:1"></div>
+      <div class="savebar">
+        <span id="dirty"></span>
+        <button class="btn primary" id="saveBtn">Save &amp; apply</button>
+      </div>
+    </nav>
+    <main class="main" id="main"></main>
+  </div>
+  <div class="toasts" id="toasts"></div>
+  <script src="data.js"></script>
+  <script src="expr.js"></script>
+  <script src="sim.js"></script>
+  <script src="registry.js"></script>
+  <script src="store.js"></script>
+  <script src="panels.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>
