@@ -1,0 +1,19 @@
+# Dependencies (recreated by `npm install`)
+node_modules/
+
+# Never commit secrets: your admin key and Riot credentials live in %APPDATA%\Blackline,
+# but these patterns stop a stray copy from being uploaded by accident.
+*.pem
+*.key
+credentials.json
+.env
+.env.*
+
+# Local tooling and build output
+.claude/
+dist/
+out/
+*.log
+npm-debug.log*
+Thumbs.db
+.DS_Store
