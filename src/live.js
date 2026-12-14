@@ -1,6 +1,7 @@
 // Real match data from HenrikDev (api.henrikdev.xyz), fetched by the main process with your key.
 // HenrikDev, like Riot's own API, only has FINISHED matches: Blackline shows your most recent
-// match and checks for a new one every minute. There is no live in-game feed.
+// match and checks for a new one every minute. There is no live in-game feed. Nothing is shown until
+// a match you play after opening Blackline has finished.
 (function () {
   'use strict';
   const BL = (window.BL = window.BL || {});
@@ -150,7 +151,14 @@
       this.busy = false;
       if (!r.ok) { this.status({ state: 'error', error: r.error, message: r.message, match: this.match }); return; }
       const list = r.data.filter((d) => d && d.players && d.players.all_players && d.teams && (d.teams.red || d.teams.blue));
-      if (!list.length) { this.status({ state: 'waiting', match: null, checkedAt: Date.now() }); return; }
+      // Only matches that finish AFTER Blackline was opened are shown. The first successful check
+      // just remembers your latest existing match so it is never displayed.
+      const latestId = list.length ? ((list[0].metadata || {}).matchid || 'none') : 'none';
+      if (this.baseline === undefined) {
+        this.baseline = latestId;
+        this.status({ state: 'waiting', match: null, checkedAt: Date.now() }); return;
+      }
+      if (!list.length || latestId === this.baseline) { this.status({ state: 'waiting', match: this.match, checkedAt: Date.now() }); return; }
       const m = BL.fromHenrik(list[0], me);
       if (m) {
         const self = m.players.find((p) => p.self); if (self) self.history = historyFor(list, me);

@@ -289,14 +289,15 @@
     const badge = $('sourceBadge'); const m = s.match || state.match;
     const ago = (t) => { const min = Math.round((Date.now() - t) / 60000); return min < 1 ? 'just now' : min < 60 ? min + 'm ago' : min < 1440 ? Math.round(min / 60) + 'h ago' : Math.round(min / 1440) + 'd ago'; };
     badge.className = 'badge ' + (s.state === 'error' ? 'err' : 'live');
-    badge.textContent = s.state === 'error' ? 'SETUP' : s.state === 'checking' ? 'CHECKING…' : m ? 'LAST MATCH' : 'WAITING';
-    badge.title = s.state === 'error' ? s.message : m ? `Showing your last finished match (${ago(m.endedAt)}). Checks for a new one every minute.` : 'Waiting for your next match to finish.';
+    badge.textContent = s.state === 'error' ? 'SETUP' : m ? 'MATCH FINISHED' : 'WAITING';
+    badge.title = s.state === 'error' ? s.message : m ? `Showing the match you just finished (${ago(m.endedAt)}). Checks for the next one every minute.` : 'Waiting for a match to finish. Checks every minute.';
     const w = $('waiting');
     w.style.display = state.match ? 'none' : '';
     $('waitingTitle').textContent = s.state === 'error' ? 'Not connected yet' : 'Waiting for your match';
     $('waitingText').textContent = s.state === 'error' ? s.message
-      : s.state === 'checking' ? 'Checking HenrikDev for your latest match…'
-      : 'No finished match found yet. Play a match — it appears here a minute or two after it ends.';
+      : s.state === 'checking' && !s.checkedAt && !state.liveChecked ? 'Connecting to HenrikDev…'
+      : 'Ready. Play a match — its real stats appear here a minute or two after it finishes.';
+    if (s.state === 'waiting') state.liveChecked = true;
     updateSetupNotice();
   }
   function updateSetupNotice() {
@@ -548,7 +549,7 @@
   let lobbyId = null;
   function publishLobby(m) {
     if (m.id === lobbyId) return; lobbyId = m.id;
-    localStorage.setItem('blackline.lobby.v1', JSON.stringify({ map: m.map, at: Date.now(), players: m.players.map((p) => ({
+    localStorage.setItem('blackline.lobby.v1', JSON.stringify({ source: 'henrik', map: m.map, at: Date.now(), players: m.players.map((p) => ({
       puuid: p.puuid, riotId: BL.riotId(p), agent: p.agent, team: p.team, hidden: p.hidden, self: p.self })) }));
   }
 
@@ -565,6 +566,8 @@
   });
 
   // ---------- boot ----------
+  // Forget any lobby saved by older versions (it held made-up simulator names).
+  try { const lob = JSON.parse(localStorage.getItem('blackline.lobby.v1') || 'null'); if (lob && lob.source !== 'henrik') localStorage.removeItem('blackline.lobby.v1'); } catch (e) { localStorage.removeItem('blackline.lobby.v1'); }
   wireToolbar();
   applySlotSettings(!!host);
   buildPanels();

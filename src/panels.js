@@ -131,7 +131,7 @@ window.BL = window.BL || {};
       const half = 12;
       const pips = m.rounds.map((r, i) => `<span class="pip ${r.winner === 'ally' ? 'a' : 'e'} ${i === half ? 'half' : ''}" title="R${r.n}: ${r.winner === 'ally' ? 'won' : 'lost'} (${r.how})"></span>`).join('');
       rb.innerHTML = `
-        <div class="rb-map"><span class="m">${esc(m.map)}</span><span class="mode">${esc(m.mode)} · last match${agoTxt ? ' · ' + agoTxt : ''}</span></div>
+        <div class="rb-map"><span class="m">${esc(m.map)}</span><span class="mode">${esc(m.mode)} · finished${agoTxt ? ' ' + agoTxt : ''}</span></div>
         ${bars(aliveA, 'a')}
         <div class="rb-score"><span class="s a">${m.allyScore}</span>
           <div class="rb-mid"><span class="round">ROUND ${String(Math.min(m.round + 1, m.rounds.length + 1)).padStart(2, '0')} · ${m.side}</span>
