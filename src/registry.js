@@ -48,7 +48,7 @@ window.BL = window.BL || {};
   BL.badgesHtml = function (p) {
     const e = BL.regLookup(p); if (!e) return '';
     const esc = BL.esc; let h = '';
-    if (e.verified && !p.hidden) h += '<span class="verified" title="Verified by the Blackline admin">✓</span>';
+    if (e.verified && !p.hidden) h += BL.verifiedBadge();
     (e.flags || []).forEach((f) => { if (BL.FLAGS[f]) h += `<span class="flag flag-${f}" title="${esc(BL.flagTitle(e, f))}">${BL.FLAGS[f].short}</span>`; });
     return h;
   };

@@ -135,12 +135,12 @@
     const hiddenOnly = !e.riotId;
     return `<div class="card" data-entry="${i}">
       <div class="card-head"><span class="name">${esc(e.displayName || e.riotId || 'Hidden player ' + e.puuid.slice(0, 8))}</span>
-        ${e.verified && !hiddenOnly ? '<span class="verified">✓</span>' : ''}${e.flags.map((f) => `<span class="flag flag-${f}">${BL.FLAGS[f].short}</span>`).join('')}
+        ${e.verified && !hiddenOnly ? BL.verifiedBadge() : ''}${e.flags.map((f) => `<span class="flag flag-${f}">${BL.FLAGS[f].short}</span>`).join('')}
         <span style="flex:1"></span><button class="btn small danger" data-reg-del="${i}">Remove</button></div>
       <div class="grid2">
         ${fld('Riot ID (name#tag)', `<input type="text" data-reg-i="${i}" data-reg-key="riotId" value="${esc(e.riotId)}" maxlength="28" placeholder="name#tag">`)}
         ${fld('Custom display name', `<input type="text" data-reg-i="${i}" data-reg-key="displayName" value="${esc(e.displayName)}" maxlength="24" ${hiddenOnly ? 'disabled placeholder="Not shown for hidden players"' : 'placeholder="Leave empty to show their Riot ID"'}>`)}
-        ${fld('Verified', `<label class="toggle" style="padding-top:6px"><input type="checkbox" data-reg-i="${i}" data-reg-key="verified" ${e.verified ? 'checked' : ''} ${hiddenOnly ? 'disabled' : ''}> Show a ✓ next to their name</label>`)}
+        ${fld('Verified', `<label class="toggle" style="padding-top:6px"><input type="checkbox" data-reg-i="${i}" data-reg-key="verified" ${e.verified ? 'checked' : ''} ${hiddenOnly ? 'disabled' : ''}> Show the verified badge next to their name</label>`)}
         ${fld('Player ID (PUUID)', `<input type="text" class="formula" data-reg-i="${i}" data-reg-key="puuid" value="${esc(e.puuid)}" maxlength="100" placeholder="optional — stays matched if they rename">`)}
         ${fld('Flags (shown to everyone as “suspected”)', `<div style="display:flex;gap:12px;flex-wrap:wrap;padding-top:4px">${flagBoxes}</div>`, true)}
         ${e.flags.length ? fld('Reason / evidence (required, shown to everyone)', `<textarea data-reg-i="${i}" data-reg-key="reason" maxlength="300" placeholder="e.g. Clip of locking through smokes, match on 2026-12-10">${esc(e.reason)}</textarea>`, true) : ''}
@@ -154,6 +154,7 @@
       const lb = lobby();
       const q = regFilter.toLowerCase();
       const list = reg.entries.map((e, i) => [e, i]).filter(([e]) => !q || [e.riotId, e.displayName, e.puuid].join(' ').toLowerCase().includes(q));
+      const verified = reg.entries.map((e, i) => [e, i]).filter(([e]) => e.verified && e.riotId);
       return `<h1>Players &amp; flags</h1>
         <p class="lead">Verified marks, custom names and flags you publish here appear for <b>everyone</b> using Blackline. Only this PC can publish: the list is signed with your private admin key, and every copy of the app rejects anything you didn't sign.</p>
         <div class="card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -164,11 +165,18 @@
           ${fld('Announcement (shown in a bar at the top; empty = none)', `<input type="text" data-reg-top="announcement" value="${esc(reg.announcement)}" maxlength="280">`, true)}
           ${fld('Appeal contact (shown with every flag)', `<input type="text" data-reg-top="appealContact" value="${esc(reg.appealContact)}" maxlength="120" placeholder="e.g. a Discord server or email">`, true)}
         </div></div>
+        <h2>Verified badge</h2>
+        <div class="card">
+          <div class="msg" style="color:var(--muted);margin:0 0 8px">One click gives a player the ${BL.verifiedBadge()} badge — no text needed. Then press <b>Publish to everyone</b>.</div>
+          ${verified.length ? `<div class="vchips">${verified.map(([e, i]) => `<span class="vchip">${esc(e.displayName || e.riotId)}${BL.verifiedBadge()}<button class="x" data-unverify="${i}" title="Remove the badge">×</button></span>`).join('')}</div>`
+            : '<div class="msg" style="color:var(--dim)">No verified players yet. Use <b>Verify</b> in the lobby below.</div>'}
+        </div>
         <h2>Current lobby ${lb ? '· ' + esc(lb.map) : ''}</h2>
         <div class="card">${lb ? `<div class="lobby">${lb.players.map((pl, j) => {
-          const has = findEntry(pl) >= 0;
-          return `<div class="lobby-row"><span class="t-${pl.team}">${pl.hidden ? esc(pl.agent) + ' <i style="color:var(--dim)">(hidden)</i>' : esc(pl.riotId)}${pl.self ? ' <span class="you">YOU</span>' : ''}</span>
+          const at = findEntry(pl), has = at >= 0, isV = has && reg.entries[at].verified;
+          return `<div class="lobby-row"><span class="t-${pl.team}">${pl.hidden ? esc(pl.agent) + ' <i style="color:var(--dim)">(hidden)</i>' : esc(pl.riotId)}${isV ? BL.verifiedBadge() : ''}${pl.self ? ' <span class="you">YOU</span>' : ''}</span>
             <span style="color:var(--dim);font-size:11px">${esc(pl.agent)}</span>
+            ${pl.hidden || !pl.riotId ? '<span></span>' : `<button class="btn small ${isV ? '' : 'primary'}" data-verify="${j}">${isV ? 'Unverify' : 'Verify'}</button>`}
             <button class="btn small" data-lobby="${j}">${has ? 'Edit' : 'Add'}</button></div>`;
         }).join('')}</div>` : '<div class="msg" style="color:var(--dim)">Open the main window to see the current lobby here.</div>'}</div>
         <h2>Listed players (${reg.entries.length})</h2>
@@ -462,6 +470,22 @@
       const en = reg.entries[Number(ds.regDel)];
       if (!confirm(`Remove ${en.displayName || en.riotId || 'this player'} from the list? Everyone stops seeing their marks after you publish.`)) return;
       reg.entries.splice(Number(ds.regDel), 1); saveRegDraft(); render(); return;
+    }
+    // one-click verified badge from the lobby (creates the entry if needed; no text required)
+    if (ds.verify !== undefined) {
+      const pl = lobby().players[Number(ds.verify)];
+      if (!pl || pl.hidden || !pl.riotId) return;
+      let i = findEntry(pl);
+      if (i < 0) { reg.entries.unshift({ id: newId(), riotId: pl.riotId, puuid: pl.puuid || '', displayName: '', verified: true, flags: [], reason: '', updatedAt: new Date().toISOString() }); }
+      else { const en = reg.entries[i]; en.verified = !en.verified; en.updatedAt = new Date().toISOString(); if (!en.riotId) en.riotId = pl.riotId; if (!en.puuid && pl.puuid) en.puuid = pl.puuid; }
+      saveRegDraft(); render(); return;
+    }
+    if (ds.unverify !== undefined) {
+      const en = reg.entries[Number(ds.unverify)]; if (!en) return;
+      en.verified = false; en.updatedAt = new Date().toISOString();
+      // an entry that only existed for the badge is removed entirely
+      if (!en.displayName && !en.flags.length) reg.entries.splice(Number(ds.unverify), 1);
+      saveRegDraft(); render(); return;
     }
     if (ds.lobby !== undefined) {
       const pl = lobby().players[Number(ds.lobby)];
