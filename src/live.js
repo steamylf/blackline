@@ -5,10 +5,36 @@
 (function () {
   'use strict';
   const BL = (window.BL = window.BL || {});
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const POLL_MS = 60 * 1000;
   const LIVE_MS = 5000; // how often the Riot Client on this PC is asked about your current match
-  const HISTORY_GAP_MS = 2500; // between per-player history requests (HenrikDev basic keys allow about 30 a minute)
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const PARALLEL = 5;         // player histories fetched at the same time
+  const PER_MINUTE = 25;      // HenrikDev basic keys allow 30 requests a minute; keep a little spare
+  const HIST_TTL = 2 * 3600e3; // saved last-10 results are reused for 2 hours
+  const HIST_KEY = 'blackline.hist.v1';
+
+  // Rolling one-minute request budget shared by every HenrikDev call.
+  const budget = {
+    times: [],
+    async take() {
+      for (;;) {
+        const now = Date.now(); this.times = this.times.filter((t) => now - t < 60000);
+        if (this.times.length < PER_MINUTE) { this.times.push(now); return; }
+        await sleep(this.times[0] + 60000 - now + 50);
+      }
+    },
+  };
+  // Last-10 results saved on this PC between sessions (players who hide their name are never looked up).
+  const histCache = {
+    data: (() => { try { return JSON.parse(localStorage.getItem(HIST_KEY) || '{}') || {}; } catch (e) { return {}; } })(),
+    get(id) { const e = this.data[id]; return e && Date.now() - e.at < HIST_TTL ? e : null; },
+    set(id, h) {
+      this.data[id] = { at: Date.now(), h };
+      const keep = Object.entries(this.data).filter(([, e]) => Date.now() - e.at < HIST_TTL).sort((a, b) => b[1].at - a[1].at).slice(0, 300);
+      this.data = Object.fromEntries(keep);
+      try { localStorage.setItem(HIST_KEY, JSON.stringify(this.data)); } catch (e) {}
+    },
+  };
 
   // Derived stats and the variables custom formulas can use.
   BL.playerVars = function (p) {
@@ -151,11 +177,25 @@
         hoursAgo: meta.game_start ? Math.max(0, Math.round((Date.now() / 1000 - meta.game_start) / 3600)) : 0 };
     }).filter(Boolean).slice(0, 10);
   }
+  // HenrikDev "stored matches" (one line per game for this player) -> the same last-10 shape.
+  function historyFromStored(list, puuid) {
+    return (Array.isArray(list) ? list : []).map((g) => {
+      const st = g && g.stats, meta = (g && g.meta) || {};
+      if (!st || typeof st.kills !== 'number' || (st.puuid && st.puuid !== puuid)) return null;
+      const t = lc(st.team), num = (v) => (v && typeof v === 'object' ? v.rounds_won || 0 : Number(v) || 0);
+      const mine = num((g.teams || {})[t]), other = num((g.teams || {})[t === 'red' ? 'blue' : 'red']);
+      const started = Date.parse(meta.started_at) || 0;
+      return { id: meta.id, map: (meta.map && meta.map.name) || meta.map || '?', agent: (st.character && st.character.name) || '?', won: mine > other,
+        score: `${mine}-${other}`, kills: st.kills || 0, deaths: st.deaths || 0, assists: st.assists || 0,
+        acs: Math.round((st.score || 0) / Math.max(1, mine + other)), rrChange: 0,
+        hoursAgo: started ? Math.max(0, Math.round((Date.now() - started) / 3600e3)) : 0 };
+    }).filter(Boolean).slice(0, 10);
+  }
   const winRate = (h) => (h.length ? Math.round((100 * h.filter((g) => g.won).length) / h.length) : null);
   function setHistory(p, h) { p.history = h; p.wr = winRate(h); p.historyState = 'done'; }
 
   class HenrikProvider {
-    constructor(opts) { this.opts = opts; this.listeners = []; this.statusListeners = []; this.match = null; this.timer = null; this.histCache = new Map(); }
+    constructor(opts) { this.opts = opts; this.listeners = []; this.statusListeners = []; this.match = null; this.timer = null; }
     get kind() { return 'henrik'; }
     onUpdate(fn) { this.listeners.push(fn); }
     onStatus(fn) { this.statusListeners.push(fn); }
@@ -169,7 +209,7 @@
       if (!me || !me.name || !me.tag) { this.status({ state: 'error', error: 'noriotid', message: 'Enter your Riot ID in Settings.' }); return; }
       if (this.busy) return; this.busy = true;
       this.status({ state: 'checking', match: this.match });
-      let r; try { r = await host.henrikMatches({ name: me.name, tag: me.tag, region: me.region }); } catch (e) { r = { ok: false, error: 'network', message: e.message }; }
+      await budget.take(); let r; try { r = await host.henrikMatches({ name: me.name, tag: me.tag, region: me.region }); } catch (e) { r = { ok: false, error: 'network', message: e.message }; }
       this.busy = false;
       if (!r.ok) { this.status({ state: 'error', error: r.error, message: r.message, match: this.match }); return; }
       const list = r.data.filter((d) => d && d.players && d.players.all_players && d.teams && (d.teams.red || d.teams.blue));
@@ -221,31 +261,38 @@
     const host = window.companion, region = (this.opts.me && this.opts.me.region) || this.opts.region || 'eu';
     const todo = m.players.filter((p) => (!p.self || m.phase === 'live') && !p.hidden && p.puuid && p.historyState !== 'done');
     m.players.forEach((p) => { if (p.historyState !== 'done') p.historyState = p.hidden ? 'hidden' : todo.includes(p) ? 'queued' : 'none'; });
+    // players seen in the last few hours come straight from the saved cache
+    const fetchList = todo.filter((p) => { const hit = histCache.get(p.puuid); if (hit) { setHistory(p, hit.h); return false; } return true; });
     this.emit(m, 'history');
-    for (const p of todo) {
-      if (this.stopped || this.match !== m) return; // a newer match (or new settings) took over
-      const hit = this.histCache.get(p.puuid);
-      if (hit && Date.now() - hit.at < 10 * 60 * 1000) { setHistory(p, hit.h); this.emit(m, 'history'); continue; }
-      p.historyState = 'loading'; this.emit(m, 'history');
-      let r, tries = 0;
-      for (;;) {
-        try { r = await host.henrikMatches({ puuid: p.puuid, region }); } catch (e) { r = { ok: false, error: 'network', message: e.message }; }
-        if (r.ok || r.error !== 'ratelimit' || ++tries > 3) break;
-        await sleep(20000); // rate limited: wait and try again
-        if (this.stopped || this.match !== m) return;
+    const stale = () => this.stopped || this.match !== m; // a newer match (or new settings) took over
+    let stop = false;
+    const one = async (p) => {
+      p.historyState = 'loading';
+      const ask = async (light) => {
+        for (let tries = 0; ; tries++) {
+          await budget.take(); if (stale() || stop) return null;
+          let r; try { r = await host.henrikMatches({ puuid: p.puuid, region, light }); } catch (e) { r = { ok: false, error: 'network', message: e.message }; }
+          if (r.ok || r.error !== 'ratelimit' || tries >= 3) return r;
+          await sleep(15000); // HenrikDev says slow down: wait and try again
+        }
+      };
+      // light reply first (just this player's line per game); the full matches if that fails
+      let r = await ask(true), h = r && r.ok ? historyFromStored(r.data, p.puuid) : null;
+      if (r && (r.error === 'badkey' || r.error === 'nokey')) { stop = true; }
+      else if (!h || !h.length) {
+        const full = await ask(false);
+        if (full && full.ok) h = historyFor((full.data || []).filter((d) => d && d.players && d.players.all_players && d.teams), (x) => x.puuid === p.puuid);
+        else if (full) r = full;
       }
-      if (r.ok) {
-        const list = (r.data || []).filter((d) => d && d.players && d.players.all_players && d.teams);
-        const h = historyFor(list, (x) => x.puuid === p.puuid);
-        this.histCache.set(p.puuid, { at: Date.now(), h });
-        setHistory(p, h);
-      } else {
-        p.historyState = 'error'; p.historyError = r.error === 'notfound' ? 'No recent games found.' : (r.message || 'Could not load.');
-        if (r.error === 'badkey' || r.error === 'nokey') { todo.forEach((x) => { if (x.historyState === 'queued') { x.historyState = 'error'; x.historyError = p.historyError; } }); this.emit(m, 'history'); return; }
-      }
+      if (stale()) return;
+      if (h && h.length) { histCache.set(p.puuid, h); setHistory(p, h); }
+      else { p.historyState = 'error'; p.historyError = !r || r.ok || r.error === 'notfound' ? 'No recent games found.' : (r.message || 'Could not load.'); }
       this.emit(m, 'history');
-      await sleep(HISTORY_GAP_MS);
-    }
+    };
+    // several at once: the shared budget keeps the key under HenrikDev's per-minute limit
+    const queue = fetchList.slice();
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, queue.length) }, async () => { while (queue.length && !stop && !stale()) await one(queue.shift()); }));
+    if (stop && !stale()) { todo.forEach((x) => { if (x.historyState !== 'done') { x.historyState = 'error'; x.historyError = 'HenrikDev rejected the API key.'; } }); this.emit(m, 'history'); }
   };
   BL.HenrikProvider = HenrikProvider;
 })();

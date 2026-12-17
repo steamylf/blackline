@@ -88,6 +88,14 @@ async function henrikMatches(q) {
   if (process.env.BLACKLINE_HENRIK_FAKE) { // testing only: serve a saved response instead of calling the API
     const data = JSON.parse(fs.readFileSync(process.env.BLACKLINE_HENRIK_FAKE, 'utf8')).data;
     if (puuid) data.forEach((m, i) => { const all = m.players.all_players; all[(i + puuid.charCodeAt(0)) % all.length].puuid = puuid; });
+    if (puuid && q.light) { // same games, in the stored-matches shape
+      if (process.env.BLACKLINE_HENRIK_FAKE_LIGHT === 'fail') return { ok: false, error: 'http', message: 'HenrikDev error 500.' };
+      return { ok: true, data: data.map((m) => { const p = m.players.all_players.find((x) => x.puuid === puuid);
+        return { meta: { id: m.metadata.matchid, map: { name: m.metadata.map }, mode: m.metadata.mode, started_at: new Date(m.metadata.game_start * 1000).toISOString() },
+          stats: { puuid, team: p.team, character: { name: p.character }, tier: p.currenttier, score: p.stats.score, kills: p.stats.kills, deaths: p.stats.deaths, assists: p.stats.assists,
+            shots: { head: p.stats.headshots, body: p.stats.bodyshots, leg: p.stats.legshots }, damage: { made: p.damage_made } },
+          teams: { red: m.teams.red.rounds_won, blue: m.teams.blue.rounds_won } }; }) };
+    }
     return { ok: true, data };
   }
   const key = String((load() || {}).henrikApiKey || '').trim();
@@ -95,8 +103,10 @@ async function henrikMatches(q) {
   const region = REGIONS.includes(q.region) ? q.region : 'eu';
   let url;
   if (puuid) {
-    // another player's recent games, by their player ID (works for anyone not hiding their name)
-    url = `https://api.henrikdev.xyz/valorant/v3/by-puuid/matches/${region}/${puuid}?size=10`;
+    // another player's recent games, by their player ID. `light`: just that player's line from each game
+    // (much smaller reply); otherwise the full matches.
+    url = q.light ? `https://api.henrikdev.xyz/valorant/v1/by-puuid/stored-matches/${region}/${puuid}?size=10`
+      : `https://api.henrikdev.xyz/valorant/v3/by-puuid/matches/${region}/${puuid}?size=10`;
   } else {
     const name = String(q.name || '').trim(), tag = String(q.tag || '').trim().replace(/^#/, '');
     if (!name || !tag || name.length > 32 || tag.length > 8) return { ok: false, error: 'noriotid' };
