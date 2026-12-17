@@ -6,6 +6,9 @@
   'use strict';
   const BL = (window.BL = window.BL || {});
   const POLL_MS = 60 * 1000;
+  const LIVE_MS = 5000; // how often the Riot Client on this PC is asked about your current match
+  const HISTORY_GAP_MS = 2500; // between per-player history requests (HenrikDev basic keys allow about 30 a minute)
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // Derived stats and the variables custom formulas can use.
   BL.playerVars = function (p) {
@@ -117,30 +120,49 @@
     };
   };
 
-  // Your last 10 games (from the same request) -> the focus panel's "Last 10 games" for YOU.
-  function historyFor(list, me) {
+  // Your CURRENT match (agent select or in game), from the Riot Client on this PC -> Blackline's match model.
+  // There are no live stats: the board shows who is playing, their rank and their last 10 games.
+  BL.fromLive = function (r) {
+    const lm = r.match;
+    const players = lm.players.map((p, i) => ({
+      id: 'p' + i, team: p.ally ? 'ally' : 'enemy', self: p.self, puuid: p.puuid,
+      gameName: p.hidden ? null : p.gameName, tagLine: p.hidden ? null : p.tagLine, hidden: p.hidden,
+      agent: p.agent || (r.state === 'pregame' ? 'Picking…' : '?'), role: ROLE_OF[lc(p.agent)] || '',
+      tier: tierOf(p.tier), rr: null, peakTier: null, wr: null, level: p.level || 0,
+      party: 'solo-' + i, partySize: 1,
+      stats: { kills: 0, deaths: 0, assists: 0, damage: 0, score: 0, head: 0, body: 0, leg: 0, firstBloods: 0, firstDeaths: 0, plants: 0, defuses: 0, kastRounds: 0, rounds: 0 },
+      roundScores: [], alive: true, hp: 100, credits: 0, loadout: 0, history: [], historyState: p.hidden ? 'hidden' : 'queued',
+    }));
+    return { id: lm.id + ':' + r.state, matchId: lm.id, map: lm.map, mode: lm.mode, phase: 'live', liveState: r.state, over: false, players, rounds: [], killfeed: [],
+      round: 0, side: '', allyScore: 0, enemyScore: 0, source: 'riotclient', startedAt: Date.now(), version: 1 };
+  };
+
+  // A player's last 10 games -> the focus panel's "Last 10 games". `isMe` picks the player out of each match.
+  function historyFor(list, isMe) {
     return list.map((raw) => {
       const all = (raw.players && raw.players.all_players) || [];
-      const p = all.find((x) => lc(x.name) === lc(me.name) && lc(x.tag) === lc(me.tag)); if (!p) return null;
+      const p = all.find(isMe); if (!p) return null;
       const meta = raw.metadata || {}, s = p.stats || {}, teams = raw.teams || {};
       const mine = teams[lc(p.team)] || {}, other = teams[lc(p.team) === 'red' ? 'blue' : 'red'] || {};
       const rounds = meta.rounds_played || 1;
-      return { map: meta.map || '?', agent: p.character || '?', won: !!mine.has_won,
+      return { id: meta.matchid, map: meta.map || '?', agent: p.character || '?', won: !!mine.has_won,
         score: `${mine.rounds_won || 0}-${other.rounds_won || 0}`, kills: s.kills || 0, deaths: s.deaths || 0, assists: s.assists || 0,
         acs: Math.round((s.score || 0) / rounds), rrChange: 0,
         hoursAgo: meta.game_start ? Math.max(0, Math.round((Date.now() / 1000 - meta.game_start) / 3600)) : 0 };
-    }).filter(Boolean);
+    }).filter(Boolean).slice(0, 10);
   }
+  const winRate = (h) => (h.length ? Math.round((100 * h.filter((g) => g.won).length) / h.length) : null);
+  function setHistory(p, h) { p.history = h; p.wr = winRate(h); p.historyState = 'done'; }
 
   class HenrikProvider {
-    constructor(opts) { this.opts = opts; this.listeners = []; this.statusListeners = []; this.match = null; this.timer = null; }
+    constructor(opts) { this.opts = opts; this.listeners = []; this.statusListeners = []; this.match = null; this.timer = null; this.histCache = new Map(); }
     get kind() { return 'henrik'; }
     onUpdate(fn) { this.listeners.push(fn); }
     onStatus(fn) { this.statusListeners.push(fn); }
     status(s) { this.lastStatus = s; this.statusListeners.forEach((fn) => fn(s)); }
-    start() { this.poll(); this.timer = setInterval(() => this.poll(), POLL_MS); }
-    stop() { clearInterval(this.timer); this.timer = null; }
-    refresh() { this.poll(); }
+    start() { this.poll(); this.timer = setInterval(() => this.poll(), POLL_MS); this.livePoll(); this.liveTimer = setInterval(() => this.livePoll(), LIVE_MS); }
+    stop() { clearInterval(this.timer); clearInterval(this.liveTimer); this.timer = null; this.stopped = true; }
+    refresh() { this.poll(); this.livePoll(); }
     async poll() {
       const host = window.companion; const me = this.opts.me;
       if (!host || !host.henrikMatches) { this.status({ state: 'error', error: 'desktop', message: 'Real match data only loads in the desktop app.' }); return; }
@@ -158,15 +180,72 @@
         this.baseline = latestId;
         this.status({ state: 'waiting', match: null, checkedAt: Date.now() }); return;
       }
-      if (!list.length || latestId === this.baseline) { this.status({ state: 'waiting', match: this.match, checkedAt: Date.now() }); return; }
+      if (!list.length || latestId === this.baseline || (this.match && this.match.phase !== 'live' && latestId === this.match.id)) { this.status({ state: 'waiting', match: this.match, checkedAt: Date.now() }); return; }
       const m = BL.fromHenrik(list[0], me);
       if (m) {
-        const self = m.players.find((p) => p.self); if (self) self.history = historyFor(list, me);
-        const isNew = !this.match || this.match.id !== m.id;
-        if (isNew) { this.match = m; this.listeners.forEach((fn) => { try { fn(m, [{ type: 'newMatch' }]); } catch (e) { console.error(e); } }); }
+        const self = m.players.find((p) => p.self);
+        if (self) setHistory(self, historyFor(list, (x) => lc(x.name) === lc(me.name) && lc(x.tag) === lc(me.tag)));
+        const isNew = !this.match || this.match.id !== m.id || this.match.phase === 'live';
+        if (isNew) { this.match = m; this.emit(m, 'newMatch'); this.loadHistories(m); }
       }
       this.status({ state: 'waiting', match: this.match, checkedAt: Date.now() });
     }
   }
+  // In agent select / in game: show who is in your match straight away, then fill in their last 10 games.
+  HenrikProvider.prototype.livePoll = async function () {
+    const host = window.companion;
+    if (!host || !host.liveCurrent || this.liveBusy || this.stopped) return;
+    this.liveBusy = true;
+    let r; try { r = await host.liveCurrent((this.opts.me && this.opts.me.region) || this.opts.region || 'eu'); } catch (e) { r = { ok: false, error: 'network' }; }
+    this.liveBusy = false;
+    this.liveStatus = r.ok ? r.state : r.error;
+    if (!r.ok || r.state === 'idle' || !r.match) { if (this.lastStatus) this.status(this.lastStatus); return; }
+    const cur = this.match;
+    if (cur && cur.phase === 'live' && cur.matchId === r.match.id) {
+      // same match: agent select -> in game adds the enemy team and locked agents
+      if (cur.liveState === r.state && cur.players.length === r.match.players.length && cur.players.every((p, i) => p.agent === (r.match.players[i].agent || p.agent))) return;
+      const next = BL.fromLive(r);
+      next.players.forEach((p) => { const old = cur.players.find((o) => o.puuid === p.puuid); if (old && old.historyState === 'done') { setHistory(p, old.history); } });
+      this.match = next; this.emit(next, 'newMatch'); this.loadHistories(next); this.status({ state: 'live', match: next }); return;
+    }
+    if (cur && (cur.matchId || cur.id) === r.match.id) return; // finished stats for this match are already showing
+    const m = BL.fromLive(r);
+    this.match = m; this.emit(m, 'newMatch'); this.loadHistories(m);
+    this.status({ state: 'live', match: m });
+  };
+
+  // After a match appears, fetch every other player's last 10 games, one request at a time so the
+  // key stays inside HenrikDev's rate limit. Players who hide their name are skipped on purpose.
+  HenrikProvider.prototype.emit = function (m, type) { this.listeners.forEach((fn) => { try { fn(m, [{ type }]); } catch (e) { console.error(e); } }); };
+  HenrikProvider.prototype.loadHistories = async function (m) {
+    const host = window.companion, region = (this.opts.me && this.opts.me.region) || this.opts.region || 'eu';
+    const todo = m.players.filter((p) => (!p.self || m.phase === 'live') && !p.hidden && p.puuid && p.historyState !== 'done');
+    m.players.forEach((p) => { if (p.historyState !== 'done') p.historyState = p.hidden ? 'hidden' : todo.includes(p) ? 'queued' : 'none'; });
+    this.emit(m, 'history');
+    for (const p of todo) {
+      if (this.stopped || this.match !== m) return; // a newer match (or new settings) took over
+      const hit = this.histCache.get(p.puuid);
+      if (hit && Date.now() - hit.at < 10 * 60 * 1000) { setHistory(p, hit.h); this.emit(m, 'history'); continue; }
+      p.historyState = 'loading'; this.emit(m, 'history');
+      let r, tries = 0;
+      for (;;) {
+        try { r = await host.henrikMatches({ puuid: p.puuid, region }); } catch (e) { r = { ok: false, error: 'network', message: e.message }; }
+        if (r.ok || r.error !== 'ratelimit' || ++tries > 3) break;
+        await sleep(20000); // rate limited: wait and try again
+        if (this.stopped || this.match !== m) return;
+      }
+      if (r.ok) {
+        const list = (r.data || []).filter((d) => d && d.players && d.players.all_players && d.teams);
+        const h = historyFor(list, (x) => x.puuid === p.puuid);
+        this.histCache.set(p.puuid, { at: Date.now(), h });
+        setHistory(p, h);
+      } else {
+        p.historyState = 'error'; p.historyError = r.error === 'notfound' ? 'No recent games found.' : (r.message || 'Could not load.');
+        if (r.error === 'badkey' || r.error === 'nokey') { todo.forEach((x) => { if (x.historyState === 'queued') { x.historyState = 'error'; x.historyError = p.historyError; } }); this.emit(m, 'history'); return; }
+      }
+      this.emit(m, 'history');
+      await sleep(HISTORY_GAP_MS);
+    }
+  };
   BL.HenrikProvider = HenrikProvider;
 })();

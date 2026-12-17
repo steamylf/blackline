@@ -83,15 +83,25 @@ function clearHenrikKey() {
 const REGIONS = ['eu', 'na', 'ap', 'kr', 'latam', 'br'];
 async function henrikMatches(q) {
   q = q || {};
+  const puuid = q.puuid == null ? null : String(q.puuid);
+  if (puuid !== null && !/^[0-9a-f-]{36}$/i.test(puuid)) return { ok: false, error: 'http', message: 'Bad player ID.' };
   if (process.env.BLACKLINE_HENRIK_FAKE) { // testing only: serve a saved response instead of calling the API
-    return { ok: true, data: JSON.parse(fs.readFileSync(process.env.BLACKLINE_HENRIK_FAKE, 'utf8')).data };
+    const data = JSON.parse(fs.readFileSync(process.env.BLACKLINE_HENRIK_FAKE, 'utf8')).data;
+    if (puuid) data.forEach((m, i) => { const all = m.players.all_players; all[(i + puuid.charCodeAt(0)) % all.length].puuid = puuid; });
+    return { ok: true, data };
   }
   const key = String((load() || {}).henrikApiKey || '').trim();
   if (!key) return { ok: false, error: 'nokey' };
-  const name = String(q.name || '').trim(), tag = String(q.tag || '').trim().replace(/^#/, '');
   const region = REGIONS.includes(q.region) ? q.region : 'eu';
-  if (!name || !tag || name.length > 32 || tag.length > 8) return { ok: false, error: 'noriotid' };
-  const url = `https://api.henrikdev.xyz/valorant/v3/matches/${region}/${encodeURIComponent(name)}/${encodeURIComponent(tag)}?size=10`;
+  let url;
+  if (puuid) {
+    // another player's recent games, by their player ID (works for anyone not hiding their name)
+    url = `https://api.henrikdev.xyz/valorant/v3/by-puuid/matches/${region}/${puuid}?size=10`;
+  } else {
+    const name = String(q.name || '').trim(), tag = String(q.tag || '').trim().replace(/^#/, '');
+    if (!name || !tag || name.length > 32 || tag.length > 8) return { ok: false, error: 'noriotid' };
+    url = `https://api.henrikdev.xyz/valorant/v3/matches/${region}/${encodeURIComponent(name)}/${encodeURIComponent(tag)}?size=10`;
+  }
   let res;
   try {
     res = await fetch(url, { headers: { Authorization: key, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });

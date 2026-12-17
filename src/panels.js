@@ -48,11 +48,21 @@ window.BL = window.BL || {};
       }
       case 'rank': return { key: p.tier + ':' + p.rr, title: BL.rankLabel(p.tier) + (p.rr != null ? ' · ' + p.rr + ' RR' : ''), html: `<span class="rank" style="color:${BL.rankColor(p.tier)}">${BL.rankShort(p.tier)}</span>${p.rr != null ? `<span class="rr">${p.rr}</span>` : ''}` };
       case 'peak': return { key: p.peakTier, title: p.peakTier != null ? 'Peak: ' + BL.rankLabel(p.peakTier) : 'Peak rank not available', html: `<span class="rank" style="color:${BL.rankColor(p.peakTier)}">${BL.rankShort(p.peakTier)}</span>` };
-      case 'kda': return { key: vars.kills + '/' + vars.deaths + '/' + vars.assists, num: true, html: `<span class="kda">${pad(vars.kills, 2)}<span class="s"> / </span><span class="d">${pad(vars.deaths, 2)}</span><span class="s"> / </span>${pad(vars.assists, 2)}</span>` };
+      case 'kda': if (!vars.rounds) return { key: 'na', num: true, text: '—' };
+        return { key: vars.kills + '/' + vars.deaths + '/' + vars.assists, num: true, html: `<span class="kda">${pad(vars.kills, 2)}<span class="s"> / </span><span class="d">${pad(vars.deaths, 2)}</span><span class="s"> / </span>${pad(vars.assists, 2)}</span>` };
       case 'acs': return { key: vars.acs, num: true, text: vars.rounds ? vars.acs : '—' };
       case 'adr': return { key: vars.adr, num: true, text: vars.rounds ? vars.adr : '—' };
       case 'hs': return { key: vars.hs, num: true, text: vars.rounds ? vars.hs + '%' : '—' };
       case 'kast': return { key: vars.kast, num: true, text: vars.rounds ? vars.kast + '%' : '—' };
+      case 'last10': {
+        const h = p.history || [];
+        if (p.hidden) return { key: 'hidden', num: true, text: '—', title: 'Hidden player' };
+        if (!h.length) return { key: 'l:' + p.historyState, num: true, cls: 'dim', text: p.historyState === 'queued' || p.historyState === 'loading' ? '…' : '—', title: p.historyState === 'error' ? p.historyError : 'Last 10 games loading' };
+        const w = h.filter((g) => g.won).length, k = h.reduce((s, g) => s + g.kills, 0), d = h.reduce((s, g) => s + g.deaths, 0);
+        const kd = k / Math.max(1, d);
+        return { key: w + ':' + h.length + ':' + k + ':' + d, num: true, title: `Last ${h.length} games: ${w}W ${h.length - w}L · K/D ${kd.toFixed(2)}`,
+          html: `<span class="${w * 2 > h.length ? 'good' : w * 2 < h.length ? 'bad' : ''}">${w}-${h.length - w}</span><span class="s"> · </span><span class="${kd >= 1.15 ? 'good' : kd <= 0.85 ? 'bad' : ''}">${kd.toFixed(2)}</span>` };
+      }
       case 'wr': return vars.wr == null ? { key: 'na', num: true, text: '—' } : { key: vars.wr, num: true, text: vars.wr + '%', cls: vars.wr >= 55 ? 'good' : vars.wr <= 45 ? 'bad' : '' };
       case 'party': {
         const c = pc[p.party];
@@ -114,7 +124,7 @@ window.BL = window.BL || {};
       const ps = m.players.filter((p) => p.team === team && p.tier != null);
       const avg = ps.length ? Math.round(ps.reduce((s, p) => s + p.tier, 0) / ps.length) : null;
       const score = team === 'ally' ? m.allyScore : m.enemyScore;
-      return `${score} rounds · avg ${BL.rankLabel(avg)}`;
+      return m.phase === 'live' ? `avg ${BL.rankLabel(avg)}` : `${score} rounds · avg ${BL.rankLabel(avg)}`;
     },
   });
 
@@ -123,6 +133,12 @@ window.BL = window.BL || {};
     mount(body) { body.innerHTML = '<div class="rb"></div>'; },
     update(body, m) {
       const rb = body.firstChild; rb.classList.toggle('narrow', body.clientWidth < 560);
+      if (m.phase === 'live') {
+        rb.innerHTML = `<div class="rb-map"><span class="m">${esc(m.map)}</span><span class="mode">${esc(m.mode)} · ${m.liveState === 'pregame' ? 'agent select' : 'in progress'}</span></div>
+          <div class="rb-score"><div class="rb-mid"><span class="timer t-ally">${m.liveState === 'pregame' ? 'AGENT SELECT' : 'IN GAME'}</span>
+          <span class="round">Live stats arrive when the match ends</span></div></div>`;
+        return;
+      }
       const aliveA = m.players.filter((p) => p.team === 'ally' && p.alive).length;
       const aliveE = m.players.filter((p) => p.team === 'enemy' && p.alive).length;
       const bars = (n, cls) => `<div class="rb-alive ${cls}">${[0, 1, 2, 3, 4].map((i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>`;
@@ -159,7 +175,7 @@ window.BL = window.BL || {};
           <span class="w">${esc(k.weapon)}</span>${k.headshot ? '<span class="hs">HS</span>' : ''}${k.first ? '<span class="fb">FB</span>' : ''}
           <span class="v t-${v.team}">${esc(BL.displayName(v))}</span></div>`;
       });
-      body.firstChild.innerHTML = items.join('') || '<div class="kf-note">No kills recorded for this match.</div>';
+      body.firstChild.innerHTML = items.join('') || `<div class="kf-note">${m.phase === 'live' ? 'The kill feed fills in when the match ends.' : 'No kills recorded for this match.'}</div>`;
     },
   };
 
@@ -169,7 +185,12 @@ window.BL = window.BL || {};
         <span class="arrow">▾</span><span>Last 10 games</span><span class="hist-sum">${summary || ''}</span></button>`;
     if (p.hidden) return head('') + (open ? '<div class="hist-note">Hidden — this player hides their name in-game.</div>' : '');
     const h = p.history || [];
-    if (!h.length) return head('') + (open ? `<div class="hist-note">${p.self ? 'No recent games.' : 'Recent games are loaded for you only, to stay within HenrikDev’s rate limits. Use the TRN or VTL link to see this player’s history.'}</div>` : '');
+    if (!h.length) {
+      const st = p.historyState;
+      const note = st === 'queued' || st === 'loading' ? 'Loading this player’s last 10 games…'
+        : st === 'error' ? esc(p.historyError || 'Could not load this player’s games.') : 'No recent games.';
+      return head(st === 'queued' || st === 'loading' ? 'loading…' : '') + (open ? `<div class="hist-note">${note}</div>` : '');
+    }
     const w = h.filter((g) => g.won).length;
     const k = h.reduce((s, g) => s + g.kills, 0), d = h.reduce((s, g) => s + g.deaths, 0);
     const acs = Math.round(h.reduce((s, g) => s + g.acs, 0) / h.length);

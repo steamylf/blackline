@@ -60,6 +60,7 @@ BL.COLUMNS = [
   { id: 'adr', label: 'ADR', w: 5, num: true },
   { id: 'kast', label: 'KAST', w: 5, num: true },
   { id: 'wr', label: 'WR', w: 5, num: true },
+  { id: 'last10', label: 'Last 10', w: 10, num: true },
   { id: 'party', label: 'Party', w: 5 },
 ];
 

@@ -271,8 +271,9 @@
   function startProvider() {
     if (state.provider) state.provider.stop();
     const live = loadLive(); const id = parseRiotId(live.riotId);
-    state.provider = new BL.HenrikProvider({ me: id ? { name: id.name, tag: id.tag, region: live.region } : null });
-    state.provider.onUpdate((m) => {
+    state.provider = new BL.HenrikProvider({ me: id ? { name: id.name, tag: id.tag, region: live.region } : null, region: live.region || 'eu' });
+    state.provider.onUpdate((m, events) => {
+      if (events && events[0] && events[0].type === 'history') { if (state.match === m) queueRender(); return; } // a player's last 10 games arrived
       state.fired.clear(); state.focusId = null;
       state.match = m;
       document.body.classList.add('has-match');
@@ -288,15 +289,17 @@
     state.liveStatus = s;
     const badge = $('sourceBadge'); const m = s.match || state.match;
     const ago = (t) => { const min = Math.round((Date.now() - t) / 60000); return min < 1 ? 'just now' : min < 60 ? min + 'm ago' : min < 1440 ? Math.round(min / 60) + 'h ago' : Math.round(min / 1440) + 'd ago'; };
-    badge.className = 'badge ' + (s.state === 'error' ? 'err' : 'live');
-    badge.textContent = s.state === 'error' ? 'SETUP' : m ? 'MATCH FINISHED' : 'WAITING';
-    badge.title = s.state === 'error' ? s.message : m ? `Showing the match you just finished (${ago(m.endedAt)}). Checks for the next one every minute.` : 'Waiting for a match to finish. Checks every minute.';
+    const inGame = m && m.phase === 'live';
+    badge.className = 'badge ' + (s.state === 'error' && !inGame ? 'err' : 'live');
+    badge.textContent = inGame ? (m.liveState === 'pregame' ? 'AGENT SELECT' : 'IN GAME') : s.state === 'error' ? 'SETUP' : m ? 'MATCH FINISHED' : 'WAITING';
+    badge.title = inGame ? 'Your current match, read from the Riot Client on this PC. Full stats appear when it ends.'
+      : s.state === 'error' ? s.message : m ? `Showing the match you just finished (${ago(m.endedAt)}). Checks for the next one every minute.` : 'Waiting for your next match. Opens by itself in agent select.';
     const w = $('waiting');
     w.style.display = state.match ? 'none' : '';
     $('waitingTitle').textContent = s.state === 'error' ? 'Not connected yet' : 'Waiting for your match';
     $('waitingText').textContent = s.state === 'error' ? s.message
       : s.state === 'checking' && !s.checkedAt && !state.liveChecked ? 'Connecting to HenrikDev…'
-      : 'Ready. Play a match — its real stats appear here a minute or two after it finishes.';
+      : 'Ready. When you reach agent select, every player and their last 10 games show here.';
     if (s.state === 'waiting') state.liveChecked = true;
     updateSetupNotice();
   }
@@ -566,6 +569,13 @@
   });
 
   // ---------- boot ----------
+  // One-time: add the new "Last 10" column after WR in layouts saved before it existed.
+  if (!localStorage.getItem('blackline.mig.last10')) {
+    Object.values(state.setup.slots || {}).forEach((sl) => {
+      if (sl && Array.isArray(sl.columns) && sl.columns.includes('wr') && !sl.columns.includes('last10')) sl.columns.splice(sl.columns.indexOf('wr') + 1, 0, 'last10');
+    });
+    BL.store.saveSetup(state.setup); localStorage.setItem('blackline.mig.last10', '1');
+  }
   // Forget any lobby saved by older versions (it held made-up simulator names).
   try { const lob = JSON.parse(localStorage.getItem('blackline.lobby.v1') || 'null'); if (lob && lob.source !== 'henrik') localStorage.removeItem('blackline.lobby.v1'); } catch (e) { localStorage.removeItem('blackline.lobby.v1'); }
   wireToolbar();

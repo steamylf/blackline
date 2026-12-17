@@ -3,6 +3,7 @@ const { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, dialog, Menu
 const path = require('path');
 const fs = require('fs');
 const riot = require('./riot');
+const riotClient = require('./riotclient');
 const registry = require('./registry');
 
 let mainWin = null;
@@ -159,6 +160,7 @@ function registerIpc() {
   handle('henrik:set', (e, key) => riot.setHenrikKey(key));
   handle('henrik:clear', () => riot.clearHenrikKey());
   handle('henrik:matches', (e, q) => riot.henrikMatches(q));
+  handle('live:current', (e, region) => riotClient.currentMatch(String(region || 'eu')));
   handle('riot:status', () => riot.status());
   handle('creds:info', () => ({ path: riot.credentialsPath(), example: riot.examplePath() }));
   handle('creds:open', () => {

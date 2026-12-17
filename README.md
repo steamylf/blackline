@@ -1,10 +1,16 @@
 # Blackline
 
 A desktop match companion for Valorant: pure black theme, a fully customisable panel layout, three presets,
-a lobby view of both teams, and an admin portal for adding your own features. It shows your most recent
-**finished** match from the HenrikDev API (scoreboard, kill feed, round timeline, your last 10 games) and checks
-for a new one every minute. Until your HenrikDev key and Riot ID are set (⚙ Settings → Your account), it shows a
-waiting screen. There is no live in-game feed: matches appear a minute or two after they end.
+a lobby view of both teams, and an admin portal for adding your own features.
+
+- **In agent select and in game:** Blackline reads who is in your current match from the Riot Client on this PC
+  and shows every player with their rank and **last 10 games** (W-L and K/D), loaded one player at a time from
+  HenrikDev. Players who hide their name in-game stay hidden, and their history is not looked up.
+- **After the match:** the full scoreboard, kill feed and round timeline from HenrikDev replace the live view.
+
+Needs a HenrikDev API key and your region (⚙ Settings). Reading the Riot Client uses its local, unofficial
+interface: it only reads, never touches the game, and your Riot tokens only go to Riot's own servers — but Riot does
+not officially support third-party apps using it, so use it at your own discretion.
 
 See `PLAN.md` for the design.
 
@@ -147,13 +153,13 @@ from match history. Players marked as hidden show as their agent name.
 ## Project layout
 
 ```
-main/        Electron: windows, overlay behaviour, shortcuts, credentials (riot.js),
+main/        Electron: windows, overlay behaviour, shortcuts, credentials (riot.js), live lobby (riotclient.js),
              signed player registry (registry.js)
 scripts/     admin-setup.js (makes this PC the only admin)
 src/registry.js  draws ✓, custom names and flags from the verified registry
 src/         The app pages: index.html (board), admin.html (portal)
   data.js    agents, ranks, maps, columns, formula variables
-  live.js    HenrikDev match provider (finished matches) + derived stats
+  live.js    match provider: live lobby (Riot Client) + finished matches and last-10 (HenrikDev)
   sim.js     sample numbers for the admin portal's formula previews only
   expr.js    safe formula parser
   store.js   presets, persistence, import/export validation
